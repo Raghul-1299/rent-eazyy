@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 360">
+<defs><linearGradient id="bgp1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#effff9"/><stop offset="1" stop-color="#cef0ec"/></linearGradient><linearGradient id="drop" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8fdff"/><stop offset="1" stop-color="#18b8d7"/></linearGradient></defs>
+<rect width="560" height="360" fill="url(#bgp1)"/>
+<rect x="202" y="52" width="158" height="250" rx="24" fill="#fff" stroke="#d6ebe9" stroke-width="4"/>
+<rect x="232" y="84" width="98" height="118" rx="20" fill="#dff7f4"/>
+<path d="M281 103c18 31 39 43 39 73 0 27-18 47-39 66-21-18-39-39-39-66 0-31 21-42 39-73z" fill="url(#drop)"/>
+<rect x="244" y="220" width="75" height="13" rx="6" fill="#c8ece7"/>
+<rect x="274" y="238" width="15" height="38" rx="7" fill="#a7d9d5"/>
+<path d="M282 295c0 0 15-18 15-31s-6-18-15-26c-10 7-15 15-15 26s15 31 15 31z" fill="#3cc4de" opacity="0.95"/>
+<circle cx="130" cy="110" r="26" fill="#fff" fill-opacity="0.35"/><circle cx="422" cy="90" r="40" fill="#fff" fill-opacity="0.28"/>
+</svg>

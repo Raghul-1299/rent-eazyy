@@ -1,0 +1,24 @@
+{
+  "name": "rent-eazyy",
+  "version": "15.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server/index.js",
+    "preview:offline": "node --env-file-if-exists=.env server/index.js --offline",
+    "build": "vite build",
+    "test": "node --test tests/api.test.js tests/frontend.test.js tests/gateway.test.js",
+    "dev": "node --env-file-if-exists=.env server/index.js --offline"
+  },
+  "dependencies": {
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "vite": "^8.0.0"
+  },
+  "description": "Rent Eazyy V15 \u2014 curved slider, image-first motion and card shadows"
+}

@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ebfff9"/>
+      <stop offset="100%" stop-color="#c5f0ec"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#dafcff"/>
+      <stop offset="100%" stop-color="#2db7d2"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="600" fill="url(#g)"/>
+  <circle cx="1020" cy="110" r="100" fill="#fff" fill-opacity="0.38"/>
+  <circle cx="210" cy="90" r="75" fill="#fff" fill-opacity="0.45"/>
+  <g transform="translate(760 120)">
+    <rect x="0" y="20" width="230" height="280" rx="24" fill="#fff" fill-opacity="0.92" stroke="#98e5db" stroke-width="6"/>
+    <rect x="40" y="55" width="150" height="150" rx="18" fill="#dff9f7"/>
+    <path d="M115 85C130 110 145 125 145 150C145 182 131 200 115 215C99 199 85 182 85 150C85 125 100 110 115 85Z" fill="url(#drop)"/>
+    <rect x="65" y="230" width="100" height="12" rx="6" fill="#d0f1f0"/>
+  </g>
+  <g opacity="0.65">
+    <path d="M0 370C170 330 270 410 420 390C545 373 602 317 718 318C831 319 918 385 1042 384C1110 383 1162 370 1200 360V600H0Z" fill="#d4faf6"/>
+    <path d="M0 425C150 385 235 455 383 447C518 441 624 368 749 365C865 361 945 426 1084 429C1134 430 1175 425 1200 420V600H0Z" fill="#b8ede6"/>
+  </g>
+</svg>
