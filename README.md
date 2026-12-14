@@ -1,6 +1,6 @@
-# Rent Eazyy V21.2 — current release
+# Rent Eazyy V21.3 — current release
 
-Start with [V21.2 homepage and local setup](docs/V21.2-UPDATE.md) and [database, email and SMS configuration](docs/V21.1-SETUP.md). Earlier release notes are historical. Default local port: 3022. This is a fictional-data demonstration, not production-ready.
+Start with [V21.5 layout update](docs/V21.5-UPDATE.md) and [database, email and SMS configuration](docs/V21.1-SETUP.md). Earlier release notes are historical. Default local port: 3025. Fictional-data demonstration only, not production-ready.
 
 # Rent Eazyy V15 — start here
 
@@ -113,3 +113,9 @@ Hosting: build modern React, use GitHub private repo and Render free web service
 
 ### V19 public contact settings
 Admin > Settings > Public business contact details: enter your publicly shareable business phone, email and office address and click Save settings. Blank fields are hidden. These values are stored in the database settings table and appear on the public footer and maintenance page; the business banner uses the phone and email. The application does not send messages or make calls by itself. See [V19 update guide](docs/V19-UPDATE.md).
+
+
+## V21.4 notes
+- Carousel footer uses smaller dots.
+- Homepage hero and collection banners are slightly smaller with more breathing space.
+- Automatic Resend demo order emails now always deliver to EMAIL_TEST_TO, even if the customer signed up with another demo email.

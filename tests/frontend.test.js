@@ -61,3 +61,25 @@ test('V21.2 five campaign slides link to their actual features; energy is separa
  for(const id of ['smart-ac-finder','comfort-combo','energy-estimator'])assert.equal(descendants(a.home(),n=>n.props?.id===id).length,1);
  assert.doesNotMatch(flatten(a.hero()),/energy estimator/i);a.state.settings.business={bundle_percent:15,tariff_home:9,tariff_business:11};assert.match(a.sliderItems()[4][4],/15%/);assert.match(flatten(a.smartTools()),/₹2,160/);a.state.energyBusiness=true;assert.match(flatten(a.smartTools()),/₹2,640/);a.state.settings.business.bundle_percent=0;assert.doesNotMatch(a.sliderItems()[4][4],/% off/);
 });
+
+test('V21.5 compact home tools retain their content and alternate desktop panels, stack on mobile',()=>{
+ const a=instance();const tools=a.smartTools();const sections=descendants(tools,n=>n.type==='section');
+ assert.deepEqual(sections.map(n=>n.props.id),['smart-ac-finder','comfort-combo','energy-estimator']);
+ for(const section of sections)assert.equal(descendants(section,n=>String(n.props?.className||'').includes('feature-workbench')).length,1);
+ const css=readFileSync(new URL('../src/style.css',import.meta.url),'utf8').split('/* V21.5:')[1];
+ assert.match(css,/max-width:900px;gap:76px/);
+ assert.match(css,/grid-template-areas:"story workbench"/);
+ assert.match(css,/\.feature-banners \.combo-banner\{[^}]*grid-template-areas:"workbench story"/);
+ assert.match(css,/@media\(max-width:760px\)[\s\S]*grid-template-areas:"story" "workbench"/);
+ assert.match(flatten(tools),/₹1,920/);
+});
+
+
+test('V21.5 carousel pagination has small circular markers and independent hit areas',()=>{
+ const a=instance();const dots=descendants(a.hero(),n=>String(n.props?.className||'').split(' ').includes('slider-dot'));
+ assert.equal(dots.length,5);dots[3].props.onClick();assert.equal(a.state.slide,3);
+ const css=readFileSync(new URL('../src/style.css',import.meta.url),'utf8').split('/* V21.5:')[1];
+ assert.match(css,/width:24px;height:24px;min-width:24px;min-height:24px/);
+ assert.match(css,/width:6px;height:6px;border-radius:50%/);
+ assert.match(css,/slider-count\{display:none\}/);
+});
