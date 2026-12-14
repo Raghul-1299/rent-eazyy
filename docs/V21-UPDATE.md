@@ -1,0 +1,49 @@
+# Rent Eazyy V21 — current setup and acceptance guide
+
+## Scope and safety
+Local/hosted fictional-data demo, not live commercial processing. V21 retains V20 catalogue, photos, full-card animation, map, PDF agreements and existing payments. All money (including cash on delivery) is simulated. Real email test can go only to your own approved inbox; real SMS and customer-wide verified email registration are not implemented. No real credentials, address, financial data or evidence photos in the public demonstration. PostgreSQL adapter is experimental; live connectivity and React production build are unverified in the packaging environment.
+
+## Local Windows PowerShell
+Extract this ZIP into a new folder, open `rent-eazyy` (the folder with package.json). Node 22.16+ supports offline preview; use a compatible Node 24 LTS for Vite. Run:
+
+```powershell
+npm.cmd pkg get version
+$env:PORT='3021'
+$env:HOST='127.0.0.1'
+$env:PUBLIC_DEMO='0'
+$env:PAYMENT_PROVIDER='mock'
+$env:DATABASE_URL=''
+npm.cmd run preview:offline
+```
+
+Visit http://localhost:3021, http://localhost:3021/staff, http://localhost:3021/api/health. Version 21.0.0. Local-only credentials: customer@rentedunga.demo / CustomerDemo123!, admin@rentedunga.demo / AdminDemo123!, agent@renteazyy.demo / AgentDemo123!. PIN 600001, coupon WELCOME10. To use previous local data, stop both servers; back up and copy your SQLite DB after shutdown (and WAL/SHM if present). Do not copy a live database or migrate blindly. New fields/tables initialize at startup. Old active orders lacking activation dates do not get a guessed service schedule.
+
+## What to test
+- Mouse or touch drag checkout handle to the end then release; halfway or tapping track must not submit. Accessible button remains. Mobile vibration only on supporting devices. Choose tomorrow through 30 days ahead, and available time (IST). Capacity defaults to 3 orders per slot; admin can change it. Three predefined windows; no agent-specific calendar, rescheduling or live routing. Slots are checked again at order confirmation, not held during payment. Legacy local API calls can omit slot; hosted API requires it. Real gateway reservations must precede production.
+- Admin > Sales & promotions > Bundle discounts: configure 10%, add AC and purifier to bag. Discount is on combined first rent, not every month; default 0. Can combine with coupon, capped at first rent. Server recalculates before payment. Existing orders unaffected.
+- Homepage Cool Finder and Energy Estimator. Matching available AC recommendations use capacity estimate, published reviews (Bayesian-style smoothing with three 3.5-star prior ratings), availability, base price and featured status. Purifier suggestions use availability, price and reviews but not water suitability. No fake reviews, AI personalization or verified energy measurement. Electricity cost = average input watts/1000 × hours per day × 30 × tariff; default ₹8 residential and ₹10 commercial (illustrative, editable, not actual utility tariffs).
+- Admin > Rental operations > Assets: register asset ID, unique serial, product and purchase cost from existing available stock. Registration does not increase stock. Mark unallocated asset Maintenance or Available (updates inventory). Confirmed consumer order assigns available registered assets, otherwise units may remain untracked; asset status Allocated → Rented on activation → Available on return/cancellation. Corporate allocation currently uses untracked units only. No barcode scanning, asset-level service log or automatic migration of old orders. Register all physical units before relying on acquisition-value metrics.
+- Customer chooses Cash on delivery; no cash is charged or shown as paid. Confirm order, check COD pending in My Account. Admin assigns agent; dispatch. Agent or admin records exact demo amount and optionally JPEG/PNG/WebP evidence up to 250 KB. Wrong amount, unassigned agent, repeat receipt and customer collection attempts are rejected. Installation activation requires COD receipt. Admin can download evidence. No part payment, refund settlement or real cash reconciliation. Do not upload actual personal images. Evidence is stored in the DB (space-consuming); use object storage before production.
+- After Active status, My Account shows AC and purifier next service date based on activation or last recorded service. Admin > Orders records completed service per order/model; Field operations > Installation & service shows schedule. Defaults 90/180 days, editable, no email/push reminders or per-serial maintenance history yet. Schedule is based on current interval; no guessed dates for legacy orders. Free maintenance is a proposed benefit subject to terms.
+- Admin overview distinguishes active monthly rental value, open consumer gross contract rent, registered asset acquisition cost and demo COD recorded. These are not actual revenue, profit, or bank balances. Group navigation into Rental operations, Field operations, Sales & promotions, Finance, Customers, Communication, Business settings.
+
+## Neon database (separate development and hosted projects)
+1. https://console.neon.tech/ > create project `rent-eazyy-dev`, Free plan, close region, default PostgreSQL. Use Connect > direct (non-pooled) string for current single persistent client adapter. Do not reveal credentials. Install `npm.cmd install`.
+2. In `.env` beside package.json, set `DATABASE_URL=postgresql://USER:PASSWORD@HOST/neondb?sslmode=require` with actual development value. Set PORT=3021, HOST=127.0.0.1, PUBLIC_DEMO=0, PAYMENT_PROVIDER=mock. Clear any earlier empty shell variable via `Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue`. Restart with `npm.cmd run preview:offline`; health must show postgresql. If startup fails, inspect logs without sharing secrets. No fallback when DATABASE_URL is set. Keep .env out of Git.
+3. Register a fictional user, sign out and in, place demo order; restart. Check users/orders in Neon SQL Editor and re-login. SQL: `SELECT id,name,email,role,blocked FROM users ORDER BY id DESC;` and `SELECT id,status,payment_status,monthly FROM orders;` and `SELECT count(*) FROM users WHERE role='customer';`. Do not expose password hashes or tokens. Admin > Customers handles blocking and revoking sessions. Existing SQLite accounts are not copied automatically.
+4. Create separate hosted project `rent-eazyy-hosted`, copy direct connection string. Render Environment: DATABASE_URL=hosted string, HOST=0.0.0.0, PUBLIC_DEMO=1, PAYMENT_PROVIDER=mock, NODE_VERSION=existing compatible version, ADMIN_PASSWORD=existing unique strong secret, optional DEMO_CUSTOMER_PASSWORD=unique 14+ character secret. No PORT. Save and redeploy. Verify health and persistence after restart; test with fictional accounts on two devices. Free Render filesystem is ephemeral. Use Neon quotas for small demo; no concurrent-user guarantee. Do not use local demo seed credentials on hosted DB.
+
+## Real test email / OTP (Resend)
+Create free account https://resend.com/ and create sending API key in API Keys. Use your own approved Resend signup email as EMAIL_TEST_TO. In local .env add:
+```
+RESEND_API_KEY=re_REPLACE_WITH_YOUR_KEY
+EMAIL_FROM=onboarding@resend.dev
+EMAIL_TEST_TO=your-own-verified-inbox@example.com
+```
+Register that email in Rent Eazyy using fictional other details. Sign out, choose Email OTP, request code, read the inbox, enter code within five minutes. Local other addresses use simulated OTP. To test order email, place mock order; Admin > Emails > Send to configured test inbox. This sends to EMAIL_TEST_TO only, not the order's actual recipient. For hosted controlled test only, set those same keys in Render Environment (not Git), plus ENABLE_HOSTED_TEST_EMAIL=1; redeploy and register own test email on hosted DB. Hosted OTP never returns the code and only allows approved registered customer inbox, max 1 request/minute and 10/day, five attempts per challenge. Admin outbox send still manual. Live provider credentials/delivery must be verified by you. Resend free allowance is limited; arbitrary recipients require a verified sender domain, and production email ownership verification, recovery, spam controls and monitoring. SMS OTP uses simulated local API only; Twilio Verify or other Indian compliant provider requires separate paid/trial integration, sender/template setup where applicable. No unlimited free SMS.
+
+## Deploy to existing Git and Render
+Use a separate copy for local tests. Back up database and existing .env. Copy updated source files into existing Git working tree preserving .git/.env/data. `npm.cmd install`, `npm.cmd test`, `npm.cmd run build`; stop offline server and `npm.cmd start` to test production. Check `git remote -v`, `git status`, `npm.cmd pkg get version`. Stage reviewed files, inspect `git diff --cached --name-only` and `git diff --cached`. Exclude .env, data, node_modules, actual user details and keys. `git commit -m "Rent Eazyy V21 rental operations"` then `git push origin main` (or actual deployed branch). Render auto deploy or Manual Deploy > Deploy latest commit. Resume if suspended. Build: npm install && npm run build; Start: npm start; health /api/health. Existing URL unchanged. Only configure new optional email variables if testing email. Verify public health version and database type. No production deployment or live payment has been performed by this package.
+
+## Validation
+62 automated test groups (SQLite, SQL dialect checks, simulated Razorpay and Resend provider calls, frontend element trees). Isolated Chromium with mocked APIs tested desktop complete/partial drag and mobile layout. Real phone vibration, live Neon, email provider delivery, SMS integration, production Vite build and Render deployment still need verification. Current architecture uses a synchronous PostgreSQL worker, not a production connection pool; run security, load, backup, restore and privacy testing before launch.

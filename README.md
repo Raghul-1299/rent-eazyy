@@ -1,3 +1,7 @@
+# Rent Eazyy V21.2 — current release
+
+Start with [V21.2 homepage and local setup](docs/V21.2-UPDATE.md) and [database, email and SMS configuration](docs/V21.1-SETUP.md). Earlier release notes are historical. Default local port: 3022. This is a fictional-data demonstration, not production-ready.
+
 # Rent Eazyy V15 — start here
 
 V15 supersedes previous release notes below. It adds touch-first 2.4-second appliance motion, a three-second carousel interval, a compact responsive layout, confirmed customer map coordinates and administrator customer access controls. Existing test payments only. Use fictional data. This is a local/demo application, not production-ready.
@@ -106,3 +110,6 @@ Hosting: build modern React, use GitHub private repo and Render free web service
 - Replaces the old banner and duplicate collection strip with a single five-slide curved photographic slider. Advances every five seconds, pauses on hover/focus, supports arrows, dots, swipe and keyboard, and respects reduced motion. A compact pause control remains for accessibility.
 - Adds layered card shadows and local image effects: visible original photographs, edge glint, short airflow/water stream where bundled image geometry is known, a brief card shake and a particle burst before actions appear. Uploaded/custom images receive generic edge/particle effects rather than a guessed vent or tap location.
 - Existing backend and schema are unchanged from V13. Stop servers and copy a safe SQLite backup if you need to retain data; a fresh ZIP contains no database or secrets.
+
+### V19 public contact settings
+Admin > Settings > Public business contact details: enter your publicly shareable business phone, email and office address and click Save settings. Blank fields are hidden. These values are stored in the database settings table and appear on the public footer and maintenance page; the business banner uses the phone and email. The application does not send messages or make calls by itself. See [V19 update guide](docs/V19-UPDATE.md).
