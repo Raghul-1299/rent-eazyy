@@ -1,3 +1,15 @@
+# Rent Eazyy V22.2 — current release
+
+Read [V22.2 local startup, order numbering and deployment guide](docs/V22.2-UPDATE.md). Double-click START-LOCAL.cmd or run npm.cmd run local in the extracted folder; the ZIP includes the prebuilt React frontend and uses a separate SQLite demo database. Older release notes below are historical.
+
+# Rent Eazyy V22.1 — current release
+
+Read [V22.1 local and deployment guide](docs/V22.1-UPDATE.md) first. Default local port 3027. New signup contact fields, existing desktop animation reused on touch, consistent relative navigation and appliance loaders. All older notes below are historical. This is still a demo.
+
+# Rent Eazyy V22 — current release
+
+Start with [V22 update and acceptance guide](docs/V22-UPDATE.md). Earlier version notes below are historical. Existing V21.5 database is preserved through additive schema updates. Local testing should use a separate database. This remains a fictional-data demo.
+
 # Rent Eazyy V21.3 — current release
 
 Start with [V21.5 layout update](docs/V21.5-UPDATE.md) and [database, email and SMS configuration](docs/V21.1-SETUP.md). Earlier release notes are historical. Default local port: 3025. Fictional-data demonstration only, not production-ready.

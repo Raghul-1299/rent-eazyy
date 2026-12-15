@@ -1,6 +1,7 @@
 import http from 'node:http';
 import {agreementPdf} from './agreement-pdf.js';
 import {openDatabase} from './database.js';
+import {initializeOrderSequence,nextOrderIdentity} from './order-sequence.js';
 import {randomBytes,randomInt,scryptSync,timingSafeEqual,createHash,createHmac} from 'node:crypto';
 import {existsSync,mkdirSync,readFileSync,statSync} from 'node:fs';
 import path from 'node:path';
@@ -8,15 +9,20 @@ import {fileURLToPath} from 'node:url';
 import {products,metadata,tenures,rate} from './catalog.js';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
-const offline=process.argv.includes('--offline');
-const port=Number(process.env.PORT||3025), host=process.env.HOST||'127.0.0.1';
+let offline=process.argv.includes('--offline');
+const port=Number(process.env.PORT||3027), host=process.env.HOST||'127.0.0.1';
 const publicDemo=process.env.PUBLIC_DEMO==='1';
 const smsTestEmail=(process.env.SMS_TEST_EMAIL||'').trim().toLowerCase(), smsTestPhone=(process.env.SMS_TEST_PHONE||'').trim();
 const smsTestEnabled=process.env.ENABLE_TEST_SMS==='1'&&/^\+91[6-9]\d{9}$/.test(smsTestPhone)&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(smsTestEmail)&&/^AC[a-f0-9]{32}$/i.test(process.env.TWILIO_ACCOUNT_SID||'')&&/^VA[a-f0-9]{32}$/i.test(process.env.TWILIO_VERIFY_SERVICE_SID||'')&&!!process.env.TWILIO_AUTH_TOKEN;
 const hostedTestEmail=publicDemo&&process.env.ENABLE_HOSTED_TEST_EMAIL==='1'&&!!(process.env.RESEND_API_KEY&&process.env.EMAIL_TEST_TO&&process.env.EMAIL_FROM);
 if(publicDemo && (!process.env.ADMIN_PASSWORD||process.env.ADMIN_PASSWORD.length<14||process.env.ADMIN_PASSWORD==='AdminDemo123!')) throw Error('Public demo needs ADMIN_PASSWORD of at least 14 characters (not default).');
 if(!publicDemo&&host!=='127.0.0.1'&&host!=='localhost') throw Error('Set PUBLIC_DEMO=1 and a strong ADMIN_PASSWORD before binding externally.');
-if(!offline&&!existsSync(path.join(root,'dist/index.html'))) throw Error('Build first: npm install && npm run build. For offline local preview: npm run preview:offline');
+if(!offline&&!existsSync(path.join(root,'dist/index.html'))){
+  if(publicDemo||process.env.DATABASE_URL)throw Error('Production build missing: run npm ci && npm run build before starting.');
+  if(!existsSync(path.join(root,'offline/index.html')))throw Error('Frontend missing. Extract the full ZIP or run npm ci && npm run build.');
+  offline=true;
+  console.warn('Production build missing; using local-only offline preview. Run npm ci && npm run build for React 19.');
+}
 if(offline&&publicDemo) throw Error('Offline legacy runtime is local only. Build React 19 for public demo.');
 
 const dbFile=process.env.DB_PATH||path.join(root,'data/rent-edunga.sqlite');
@@ -78,6 +84,7 @@ if(!settingsColumns.includes('service_pins')) db.exec("ALTER TABLE settings ADD 
 run("INSERT OR IGNORE INTO settings(id,maintenance,banner,updated) VALUES(1,0,'',datetime('now'))");
 const userColumns=q('PRAGMA table_info(users)').map(c=>c.name);
 if(!userColumns.includes('mobile'))db.exec('ALTER TABLE users ADD COLUMN mobile TEXT');
+for(const col of ['first_name','last_name','contact_phone'])if(!userColumns.includes(col))db.exec(`ALTER TABLE users ADD COLUMN ${col} TEXT`);
 db.exec('CREATE UNIQUE INDEX IF NOT EXISTS users_mobile_unique ON users(mobile) WHERE mobile IS NOT NULL');
 db.exec('CREATE TABLE IF NOT EXISTS otp_send_log(id TEXT PRIMARY KEY,recipient TEXT NOT NULL,created BIGINT NOT NULL)');
 db.exec('CREATE TABLE IF NOT EXISTS otp_challenges(id TEXT PRIMARY KEY,mobile TEXT NOT NULL,code_hash TEXT NOT NULL,expires INTEGER NOT NULL,attempts INTEGER NOT NULL DEFAULT 0)');
@@ -100,7 +107,7 @@ CREATE TABLE IF NOT EXISTS operation_events(id INTEGER PRIMARY KEY,order_id TEXT
 CREATE TABLE IF NOT EXISTS business_quotes(id TEXT PRIMARY KEY,user_id INTEGER REFERENCES users(id),name TEXT NOT NULL,company TEXT NOT NULL,kind TEXT NOT NULL,email TEXT NOT NULL,phone TEXT NOT NULL,pin TEXT NOT NULL,address TEXT NOT NULL,message TEXT NOT NULL,lines TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'New',discount INTEGER NOT NULL DEFAULT 0,monthly INTEGER NOT NULL DEFAULT 0,response TEXT NOT NULL DEFAULT '',created TEXT NOT NULL,updated TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS orders_agent ON orders(agent_id);
 CREATE INDEX IF NOT EXISTS orders_user ON orders(user_id); CREATE INDEX IF NOT EXISTS items_product ON items(product_id); CREATE INDEX IF NOT EXISTS items_order ON items(order_id);`);
-run("INSERT OR IGNORE INTO coupons VALUES('WELCOME10',10,200,1)");
+run("INSERT OR IGNORE INTO coupons(code,percent,cap,active) VALUES('WELCOME10',10,200,1)");
 if(!q('PRAGMA table_info(settings)').some(x=>x.name==='coupon_limit'))db.exec('ALTER TABLE settings ADD COLUMN coupon_limit INTEGER NOT NULL DEFAULT 0');
 if(!q('PRAGMA table_info(users)').some(x=>x.name==='blocked'))db.exec('ALTER TABLE users ADD COLUMN blocked INTEGER NOT NULL DEFAULT 0');
 for(const [col,def] of [['tariff_home','INTEGER NOT NULL DEFAULT 8'],['tariff_business','INTEGER NOT NULL DEFAULT 10'],['bundle_percent','INTEGER NOT NULL DEFAULT 0'],['slot_capacity','INTEGER NOT NULL DEFAULT 3'],['ac_service_days','INTEGER NOT NULL DEFAULT 90'],['water_service_days','INTEGER NOT NULL DEFAULT 180']])if(!settingsColumns.includes(col))db.exec(`ALTER TABLE settings ADD COLUMN ${col} ${def}`);
@@ -108,6 +115,9 @@ for(const [col,def] of [['slot_date',"TEXT NOT NULL DEFAULT ''"],['slot_time',"T
 db.exec(`CREATE TABLE IF NOT EXISTS assets(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id),serial TEXT UNIQUE NOT NULL,cost INTEGER NOT NULL CHECK(cost>=0),status TEXT NOT NULL,order_id TEXT REFERENCES orders(id));
 CREATE TABLE IF NOT EXISTS cod_receipts(order_id TEXT PRIMARY KEY REFERENCES orders(id),actor_id INTEGER NOT NULL REFERENCES users(id),amount INTEGER NOT NULL,photo TEXT NOT NULL,created TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS maintenance_records(id TEXT PRIMARY KEY,order_id TEXT NOT NULL REFERENCES orders(id),product_id TEXT NOT NULL REFERENCES products(id),completed TEXT NOT NULL,actor_id INTEGER NOT NULL REFERENCES users(id));`);
+db.exec(`CREATE TABLE IF NOT EXISTS inventory_audit(id TEXT PRIMARY KEY,product_id TEXT NOT NULL REFERENCES products(id),actor_id INTEGER REFERENCES users(id),event TEXT NOT NULL,before_qty INTEGER NOT NULL,after_qty INTEGER NOT NULL,reference TEXT NOT NULL,created TEXT NOT NULL);`);
+if(!q('PRAGMA table_info(assets)').some(x=>x.name==='business_quote_id'))db.exec('ALTER TABLE assets ADD COLUMN business_quote_id TEXT REFERENCES business_quotes(id)');
+if(!q('PRAGMA table_info(coupons)').some(x=>x.name==='customer_limit'))db.exec('ALTER TABLE coupons ADD COLUMN customer_limit INTEGER NOT NULL DEFAULT 0');
 const newCatalog=!one('SELECT id FROM products LIMIT 1');
 function hashPassword(p){const salt=randomBytes(16).toString('hex');return salt+':'+scryptSync(p,salt,64).toString('hex');}
 function verify(p,h){try{const [salt,hex]=h.split(':');return timingSafeEqual(scryptSync(p,salt,64),Buffer.from(hex,'hex'));}catch{return false;}}
@@ -118,6 +128,7 @@ for(const [id,m] of Object.entries(metadata)){
   const photo=m.image|| (products.find(x=>x[0]===id)?.[2]==='AC'?'/images/photo-ac.webp':'/images/photo-water.webp');
   run("UPDATE products SET image=? WHERE id=? AND (image='' OR image LIKE '/images/ac-premium-%.svg' OR image LIKE '/images/purifier-premium-%.svg' OR image IN ('/images/photo-ac.webp','/images/photo-water.webp'))",photo,id);
 }
+for(const row of q('SELECT id,category,image FROM products'))if(row.image.startsWith('/images/')&&!existsSync(path.join(root,'public',row.image.slice(1)))&&existsSync(path.join(root,'public/images/photo-ac.webp')))run('UPDATE products SET image=? WHERE id=?',row.category==='AC'?'/images/photo-ac.webp':row.category==='Water purifiers'?'/images/photo-water.webp':'/images/generic.svg',row.id);
 if(newCatalog){run("UPDATE products SET install_assisted=CASE WHEN category='AC' THEN 1499 ELSE 499 END,install_own=CASE WHEN category='AC' THEN 499 ELSE 0 END");run("UPDATE products SET featured='Recommended' WHERE id IN ('voltas-123inv','kent-grand')");}
 
 seedUser('admin@rentedunga.demo','Rent Eazyy Admin',process.env.ADMIN_PASSWORD||'AdminDemo123!','admin');
@@ -132,12 +143,15 @@ if(publicDemo&&process.env.DEMO_CUSTOMER_PASSWORD){
  if(old.role!=='customer')throw Error('Demo customer email has unexpected role');
  if(!verify(password,old.password)){run('UPDATE users SET password=? WHERE id=?',hashPassword(password),old.id);run('DELETE FROM sessions WHERE user_id=?',old.id);}
 }
-if(databaseUrl)db.exec('COMMIT');
+// PostgreSQL already holds the migration transaction; SQLite needs its own write lock.
+if(!databaseUrl)db.exec('BEGIN IMMEDIATE');
+try{initializeOrderSequence(db);db.exec('COMMIT');}
+catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}
 
 const tokenHash=t=>createHash('sha256').update(t).digest('hex');
 function session(req){
   const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('re_session='))?.slice(11);
-  return raw?one('SELECT u.id,u.email,u.name,u.role,u.mobile FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token=? AND s.expires>? AND u.blocked=0',tokenHash(raw),Date.now())||null:null;
+  return raw?one('SELECT u.id,u.email,u.name,u.role,u.mobile,u.first_name,u.last_name,u.contact_phone FROM users u JOIN sessions s ON s.user_id=u.id WHERE s.token=? AND s.expires>? AND u.blocked=0',tokenHash(raw),Date.now())||null:null;
 }
 function cookie(res,id){
   const t=randomBytes(32).toString('hex');
@@ -154,10 +168,12 @@ function json(res,data,status=200){res.writeHead(status,{'Content-Type':'applica
 function tx(fn){db.exec('BEGIN IMMEDIATE');try{let result=fn();db.exec('COMMIT');return result;}catch(e){try{db.exec('ROLLBACK');}catch{}throw e;}}
 function getOrders(user){
   if(user.role==='agent')fail(403,'Use assigned jobs.');
-  return q(user.role==='admin'?'SELECT o.*,u.email,u.name AS customer_name,u.mobile AS customer_mobile,a.name AS agent_name FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN users a ON a.id=o.agent_id ORDER BY o.created DESC':'SELECT * FROM orders WHERE user_id=? ORDER BY created DESC',...(user.role==='admin'?[]:[user.id])).map(o=>({...o,items:q('SELECT * FROM items WHERE order_id=?',o.id).map(i=>{const pr=one('SELECT category FROM products WHERE id=?',i.product_id),last=one('SELECT completed FROM maintenance_records WHERE order_id=? AND product_id=? ORDER BY completed DESC LIMIT 1',o.id,i.product_id)?.completed||o.activated_at;const days=pr?.category==='AC'?getSettings().ac_service_days:pr?.category==='Water purifiers'?getSettings().water_service_days:0;return {...i,next_service:o.status==='Active'&&last&&days?new Date(Date.parse(last)+days*86400000).toISOString().slice(0,10):null};})}));
+  return q(user.role==='admin'?'SELECT o.*,u.email,u.name AS customer_name,COALESCE(u.contact_phone,u.mobile) AS customer_mobile,a.name AS agent_name FROM orders o JOIN users u ON u.id=o.user_id LEFT JOIN users a ON a.id=o.agent_id ORDER BY o.created DESC':'SELECT * FROM orders WHERE user_id=? ORDER BY created DESC',...(user.role==='admin'?[]:[user.id])).map(o=>({...o,items:q('SELECT * FROM items WHERE order_id=?',o.id).map(i=>{const pr=one('SELECT category FROM products WHERE id=?',i.product_id),last=one('SELECT completed FROM maintenance_records WHERE order_id=? AND product_id=? ORDER BY completed DESC LIMIT 1',o.id,i.product_id)?.completed||o.activated_at;const days=pr?.category==='AC'?getSettings().ac_service_days:pr?.category==='Water purifiers'?getSettings().water_service_days:0;return {...i,next_service:o.status==='Active'&&last&&days?new Date(Date.parse(last)+days*86400000).toISOString().slice(0,10):null};})}));
 }
 function ownsOrder(id,u){let o=one('SELECT * FROM orders WHERE id=?',id);if(!o||u.role!=='admin'&&o.user_id!==u.id)fail(404,'Order not found.');return o;}
-function release(id){run("UPDATE orders SET payment_status='COD cancelled' WHERE id=? AND payment_status='COD pending'",id);run("UPDATE payment_attempts SET status='Cancelled' WHERE order_id=? AND status='COD pending'",id);run("UPDATE assets SET status='Available',order_id=NULL WHERE order_id=?",id);for(const i of q('SELECT * FROM items WHERE order_id=?',id))run('UPDATE products SET stock=stock+? WHERE id=?',i.qty,i.product_id);}
+function auditStock(pid,actor,event,before,reference=''){const after=one('SELECT stock FROM products WHERE id=?',pid).stock;run('INSERT INTO inventory_audit VALUES(?,?,?,?,?,?,?,?)',randomBytes(12).toString('hex'),pid,actor||null,event,before,after,reference,new Date().toISOString());}
+function trackedAvailable(pid){return one("SELECT count(*) AS n FROM assets WHERE product_id=? AND status='Available'",pid).n;}
+function release(id,actor){run("UPDATE orders SET payment_status='COD cancelled' WHERE id=? AND payment_status='COD pending'",id);run("UPDATE payment_attempts SET status='Cancelled' WHERE order_id=? AND status='COD pending'",id);run("UPDATE assets SET status='Available',order_id=NULL WHERE order_id=?",id);for(const i of q('SELECT * FROM items WHERE order_id=?',id)){const before=one('SELECT stock FROM products WHERE id=?',i.product_id).stock;run('UPDATE products SET stock=stock+? WHERE id=?',i.qty,i.product_id);auditStock(i.product_id,actor,'Consumer stock released',before,id);}}
 const authLimits=new Map();
 function limit(req){const k=req.socket.remoteAddress;const now=Date.now();let a=authLimits.get(k);if(!a||now-a.start>60000)a={start:now,n:0};if(++a.n>30)fail(429,'Try again in a minute.');authLimits.set(k,a);}
 const paymentProvider=(process.env.PAYMENT_PROVIDER||'mock').toLowerCase();
@@ -185,12 +201,13 @@ function maintenanceBlocked(req,pathname){
   return !(u && (u.role==='admin'||u.role==='agent'&&pathname.startsWith('/api/agent/')));
 }
 
-function priceCart(b){
+function checkCouponUse(code,uid){if(!code||!uid)return;const c=one("SELECT * FROM coupons WHERE code=? AND active=1",code);if(!c)fail(409,'Coupon is no longer active.');if(c.customer_limit&&one("SELECT count(*) AS n FROM orders WHERE user_id=? AND coupon=? AND status<>'Cancelled'",uid,code).n>=c.customer_limit)fail(409,'You have reached the usage limit for this coupon.');}
+function priceCart(b,uid){
   if(!Array.isArray(b.items)||!b.items.length||b.items.length>20)fail(400,'Cart is empty or too large.');
   const totals=new Map(),lines=[];let monthly=0,installation=0,ac=0,water=0;
   for(const x of b.items){if(!x||!tenures.includes(x.months))fail(400,'Invalid rental plan.');const qty=integer(x.qty,1,5),id=text(x.id,50),p=one('SELECT * FROM products WHERE id=? AND active=1 AND paused=0',id);totals.set(id,(totals.get(id)||0)+qty);if(!p||p.stock<totals.get(id))fail(409,'Product unavailable or insufficient stock.');const r=rate(p.base,x.months);const install=x.install||'none';if(!['none','assisted','own'].includes(install))fail(400,'Invalid installation option.');const fee=install==='assisted'?p.install_assisted:install==='own'?p.install_own:0;lines.push({id,name:p.name,months:x.months,qty,rate:r,install,fee});monthly+=qty*r;installation+=qty*fee;if(p.category==='AC')ac+=qty*r;if(p.category==='Water purifiers')water+=qty*r;}
   const coupon=String(b.coupon||'').trim().toUpperCase();let discount=0;
-  if(coupon){const c=one('SELECT * FROM coupons WHERE code=? AND active=1',coupon);if(!c)fail(400,'Enter a valid promo code. This code is invalid or may no longer be active.');discount=Math.min(c.cap,Math.floor(monthly*c.percent/100));}
+  if(coupon){const c=one('SELECT * FROM coupons WHERE code=? AND active=1',coupon);if(!c)fail(400,'Enter a valid promo code. This code is invalid or may no longer be active.');checkCouponUse(coupon,uid);discount=Math.min(c.cap,Math.floor(monthly*c.percent/100));}
   const bundleDiscount=ac&&water?Math.floor((ac+water)*getSettings().bundle_percent/100):0;
   discount=Math.min(monthly,discount+bundleDiscount);
   return {monthly,installation,discount,bundleDiscount,coupon,lines,due:monthly*2+installation-discount};
@@ -201,29 +218,30 @@ const chennaiDate=(offset=0)=>new Date(Date.now()+19800000+offset*86400000).toIS
 function slotAvailable(date,time){return one("SELECT count(*) AS n FROM orders WHERE slot_date=? AND slot_time=? AND status NOT IN ('Cancelled','Closed')",date,time).n<getSettings().slot_capacity;}
 const realDate=date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&new Date(date).toISOString().slice(0,10)===date;
 function checkSlot(date,time){if(!realDate(date)||!/^\d{4}-\d{2}-\d{2}$/.test(date||'')||date<chennaiDate(1)||date>chennaiDate(30)||!slotTimes.includes(time)||!slotAvailable(date,time))fail(409,'Installation slot unavailable. Choose another date and time.');}
-function makeQuote(b){
+function makeQuote(b,uid){
   if(!serviceable(b.pin))fail(400,'This PIN is outside the configured Chennai service area.');
   const address=text(b.address,250,8);
   if(b.demoKyc!==true||b.demoPayment!==true)fail(400,'Confirm demo verification and test payment.');
-  if(publicDemo||b.slotDate||b.slotTime)checkSlot(b.slotDate,b.slotTime);return {...priceCart(b),address,pin:b.pin,location:deliveryLocation(b),slotDate:b.slotDate||'',slotTime:b.slotTime||''};
+  if(publicDemo||b.slotDate||b.slotTime)checkSlot(b.slotDate,b.slotTime);return {...priceCart(b,uid),address,pin:b.pin,location:deliveryLocation(b),slotDate:b.slotDate||'',slotTime:b.slotTime||''};
 }
 async function gatewayRequest(endpoint,data){
   const creds=Buffer.from(process.env.RAZORPAY_KEY_ID+':'+process.env.RAZORPAY_KEY_SECRET).toString('base64');
   let r;try{r=await fetch('https://api.razorpay.com/v1'+endpoint,{method:data?'POST':'GET',headers:{Authorization:'Basic '+creds,'Content-Type':'application/json'},...(data?{body:JSON.stringify(data)}:{}),signal:AbortSignal.timeout(15000)});}catch{fail(502,'Could not reach Razorpay test gateway.');}
   if(!r.ok)fail(502,'Razorpay test gateway rejected the request. Check test dashboard.');return r.json();
 }
-function paymentResult(a){const o=one('SELECT * FROM orders WHERE id=?',a.order_id);return {status:'Succeeded',paymentStatus:o.payment_status,slotDate:o.slot_date,slotTime:o.slot_time,bundleDiscount:o.bundle_discount,id:o.id,monthly:o.monthly,deposit:o.deposit,due:o.monthly*2+o.installation-o.discount,installation:o.installation,discount:o.discount,coupon:o.coupon,paymentRef:a.payment_ref,paymentMethod:a.method};}
+function paymentResult(a){const o=one('SELECT * FROM orders WHERE id=?',a.order_id);return {status:'Succeeded',paymentStatus:o.payment_status,slotDate:o.slot_date,slotTime:o.slot_time,bundleDiscount:o.bundle_discount,id:o.id,orderNumber:o.order_number,monthly:o.monthly,deposit:o.deposit,due:o.monthly*2+o.installation-o.discount,installation:o.installation,discount:o.discount,coupon:o.coupon,paymentRef:a.payment_ref,paymentMethod:a.method};}
 function finalizePayment(id,u,ref){
   const a=one('SELECT * FROM payment_attempts WHERE id=? AND user_id=?',id,u.id);
   if(a.order_id&&['Succeeded','COD pending','COD received'].includes(a.status))return paymentResult(a);
   if(a.status!=='Pending')fail(409,'Attempt is not pending.');
-  const quote=JSON.parse(a.quote),orderId='RE-'+randomBytes(5).toString('hex').toUpperCase();
-  if(!serviceable(quote.pin))fail(409,'Coverage changed. Contact admin before retrying.');
+  const quote=JSON.parse(a.quote);
+  checkCouponUse(quote.coupon,u.id);if(!serviceable(quote.pin))fail(409,'Coverage changed. Contact admin before retrying.');
   if(quote.slotDate)checkSlot(quote.slotDate,quote.slotTime);
   if(['mock','cod'].includes(a.provider)&&Date.now()-a.created>30*60*1000)fail(409,'Mock checkout expired. Start again.');
   if(one('SELECT id FROM payment_attempts WHERE payment_ref=?',ref))fail(409,'Payment reference already used.');
-  for(const x of quote.lines){if(!run('UPDATE products SET stock=stock-? WHERE id=? AND active=1 AND paused=0 AND stock>=?',x.qty,x.id,x.qty).changes)fail(409,'Stock changed. No rental confirmed; check payment attempts before retrying.');}
-  run('INSERT INTO orders(id,user_id,address,pin,status,monthly,deposit,created,payment_method,payment_status,payment_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?)',orderId,u.id,quote.address,quote.pin,'Confirmed',quote.monthly,quote.monthly,new Date().toISOString(),a.method,a.provider==='cod'?'COD pending':a.provider==='mock'?'Mock paid':'Razorpay test captured',ref);
+  const {id:orderId,number:orderNumber}=nextOrderIdentity(db);
+  for(const x of quote.lines){const before=one('SELECT stock FROM products WHERE id=?',x.id).stock;if(!run('UPDATE products SET stock=stock-? WHERE id=? AND active=1 AND paused=0 AND stock>=?',x.qty,x.id,x.qty).changes)fail(409,'Stock changed. No rental confirmed; check payment attempts before retrying.');auditStock(x.id,u.id,'Consumer allocation',before,orderId);}
+  run('INSERT INTO orders(id,order_number,user_id,address,pin,status,monthly,deposit,created,payment_method,payment_status,payment_ref) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',orderId,orderNumber,u.id,quote.address,quote.pin,'Confirmed',quote.monthly,quote.monthly,new Date().toISOString(),a.method,a.provider==='cod'?'COD pending':a.provider==='mock'?'Mock paid':'Razorpay test captured',ref);
   const terms=getSettings();run('UPDATE orders SET installation=?,discount=?,coupon=?,agreement_version=?,agreement_terms=? WHERE id=?',quote.installation||0,quote.discount||0,quote.coupon||'',terms.agreement_version,terms.agreement_terms,orderId);
   run('UPDATE orders SET slot_date=?,slot_time=?,bundle_discount=? WHERE id=?',quote.slotDate||'',quote.slotTime||'',quote.bundleDiscount||0,orderId);
   if(a.provider==='cod')run('UPDATE orders SET bills=0 WHERE id=?',orderId);
@@ -243,6 +261,7 @@ async function sendOrderTestEmail(orderId){
  const e=one('SELECT * FROM email_outbox WHERE order_id=?',orderId);
  if(!e||e.status!=='Preview')return;
  const approvedInbox=process.env.EMAIL_TEST_TO.trim().toLowerCase();
+ if(e.recipient.trim().toLowerCase()!==approvedInbox)return; // never forward another customer's agreement to the test inbox
  const claimed=run("UPDATE email_outbox SET status='Sending to test inbox' WHERE id=? AND status='Preview'",e.id).changes;if(!claimed)return;
  try{
   testSendQuota('order-test:'+e.recipient.toLowerCase(),10);
@@ -276,12 +295,13 @@ async function api(req,res,url){
   if(m==='GET'&&p==='/api/admin/business-config'){auth(req,'admin');return json(res,publicSettings().business);}
   if(m==='POST'&&p==='/api/admin/business-config'){auth(req,'admin');const b=await body(req),old=getSettings();run('UPDATE settings SET tariff_home=?,tariff_business=?,bundle_percent=?,slot_capacity=?,ac_service_days=?,water_service_days=?,updated=? WHERE id=1',integer(b.tariff_home??old.tariff_home,1,100),integer(b.tariff_business??old.tariff_business,1,100),integer(b.bundle_percent??old.bundle_percent,0,50),integer(b.slot_capacity??old.slot_capacity,1,100),integer(b.ac_service_days??old.ac_service_days,1,730),integer(b.water_service_days??old.water_service_days,1,730),new Date().toISOString());return json(res,{ok:true});}
   if(m==='GET'&&p==='/api/admin/assets'){auth(req,'admin');return json(res,q('SELECT a.*,p.name AS product_name FROM assets a JOIN products p ON a.product_id=p.id ORDER BY a.id'));}
-  if(m==='POST'&&p==='/api/admin/assets'){auth(req,'admin');const b=await body(req),id=text(b.id,60),serial=text(b.serial,100),pid=text(b.productId,50),cost=integer(b.cost,0,10000000);return json(res,tx(()=>{const pr=one('SELECT * FROM products WHERE id=?',pid);if(!pr)fail(404,'Product not found.');if(one('SELECT id FROM assets WHERE id=? OR serial=?',id,serial))fail(409,'Asset ID or serial already exists.');if(one("SELECT count(*) AS n FROM assets WHERE product_id=? AND status='Available'",pid).n>=pr.stock)fail(409,'Register only existing available inventory. Increase catalogue stock for new physical units first.');run('INSERT INTO assets(id,product_id,serial,cost,status) VALUES(?,?,?,?,?)',id,pid,serial,cost,'Available');return {ok:true};}),201);}
-  if(m==='POST'&&p==='/api/admin/assets/status'){auth(req,'admin');const b=await body(req),id=text(b.id,60);return json(res,tx(()=>{const a=one('SELECT * FROM assets WHERE id=?',id);if(!a||a.order_id)fail(409,'Only unassigned assets can change availability.');if(a.status==='Available'&&b.status==='Maintenance'){if(!run('UPDATE products SET stock=stock-1 WHERE id=? AND stock>0',a.product_id).changes)fail(409,'No available stock.');}else if(a.status==='Maintenance'&&b.status==='Available')run('UPDATE products SET stock=stock+1 WHERE id=?',a.product_id);else fail(400,'Invalid asset transition.');run('UPDATE assets SET status=? WHERE id=?',b.status,id);return {ok:true};}));}
+  if(m==='GET'&&p==='/api/admin/inventory-audit'){auth(req,'admin');return json(res,q('SELECT a.*,p.name AS product_name,u.name AS actor_name FROM inventory_audit a JOIN products p ON p.id=a.product_id LEFT JOIN users u ON u.id=a.actor_id ORDER BY a.created DESC,a.id DESC LIMIT 500'));}
+  if(m==='POST'&&p==='/api/admin/assets'){const u=auth(req,'admin'),b=await body(req),id=text(b.id,60),serial=text(b.serial,100),pid=text(b.productId,50),cost=integer(b.cost,0,10000000);return json(res,tx(()=>{const pr=one('SELECT * FROM products WHERE id=?',pid);if(!pr)fail(404,'Product not found.');if(one('SELECT id FROM assets WHERE id=? OR serial=?',id,serial))fail(409,'Asset ID or serial already exists.');const mode=b.mode||'existing',ready=b.ready!==false;if(!['existing','new'].includes(mode))fail(400,'Choose existing or new asset.');if(mode==='existing'&&trackedAvailable(pid)>=pr.stock)fail(409,'No unregistered available units remain. Select new asset for a new purchase.');const delta=mode==='new'?(ready?1:0):(ready?0:-1);if(delta)run('UPDATE products SET stock=stock+? WHERE id=?',delta,pid);run('INSERT INTO assets(id,product_id,serial,cost,status) VALUES(?,?,?,?,?)',id,pid,serial,cost,ready?'Available':'Registered');auditStock(pid,u.id,'Asset registered ('+mode+', '+(ready?'ready':'not ready')+')',pr.stock,id);return {ok:true};}),201);}
+  if(m==='POST'&&p==='/api/admin/assets/status'){const u=auth(req,'admin'),b=await body(req),id=text(b.id,60);return json(res,tx(()=>{const a=one('SELECT * FROM assets WHERE id=?',id);if(!a||a.order_id||a.business_quote_id)fail(409,'Only unassigned assets can change availability.');const before=one('SELECT stock FROM products WHERE id=?',a.product_id).stock;const allowed={Registered:['Available','Maintenance'],Available:['Maintenance'],Maintenance:['Available']}[a.status]||[];if(!allowed.includes(b.status))fail(400,'Invalid asset transition.');if(a.status==='Available')run('UPDATE products SET stock=stock-1 WHERE id=?',a.product_id);else if(b.status==='Available')run('UPDATE products SET stock=stock+1 WHERE id=?',a.product_id);run('UPDATE assets SET status=? WHERE id=?',b.status,id);auditStock(a.product_id,u.id,'Asset '+a.status+' → '+b.status,before,id);return {ok:true};}));}
   if(m==='POST'&&/^\/api\/(admin|agent)\/cod\/[A-Z0-9-]+$/.test(p)){const u=auth(req,p.split('/')[2]),b=await body(req),id=p.split('/').pop(),amount=integer(b.amount,1,10000000),photo=b.photo||'';if(photo&&(typeof photo!=='string'||photo.length>350000||!/^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(photo)))fail(400,'Use a JPEG, PNG or WebP evidence photo under 250 KB.');return json(res,tx(()=>{const o=one('SELECT * FROM orders WHERE id=?',id);if(!o||u.role==='agent'&&o.agent_id!==u.id)fail(404,'Assigned order not found.');if(o.payment_status!=='COD pending'||o.status!=='Dispatched')fail(409,'COD can be recorded once after dispatch.');if(amount!==o.monthly+o.deposit+o.installation-o.discount)fail(400,'Enter the exact amount due.');run('INSERT INTO cod_receipts VALUES(?,?,?,?,?)',id,u.id,amount,photo,new Date().toISOString());run("UPDATE orders SET payment_status='COD received (demo)',bills=1,cod_received=? WHERE id=?",amount,id);run("UPDATE payment_attempts SET status='COD received' WHERE order_id=?",id);return {ok:true};}));}
   if(m==='GET'&&/^\/api\/admin\/cod\/[A-Z0-9-]+$/.test(p)){auth(req,'admin');return json(res,one('SELECT * FROM cod_receipts WHERE order_id=?',p.split('/').pop())||null);}
   if(m==='POST'&&p==='/api/admin/maintenance-complete'){const u=auth(req,'admin'),b=await body(req),o=ownsOrder(text(b.orderId,60),u),pid=text(b.productId,50);if(o.status!=='Active'||!one('SELECT product_id FROM items WHERE order_id=? AND product_id=?',o.id,pid))fail(409,'Active rental product required.');run('INSERT INTO maintenance_records VALUES(?,?,?,?,?)',randomBytes(12).toString('hex'),o.id,pid,new Date().toISOString(),u.id);return json(res,{ok:true});}
-  if(m==='GET'&&p==='/api/admin/customers'){auth(req,'admin');return json(res,q("SELECT u.id,u.name,u.email,u.mobile,u.blocked,(SELECT count(*) FROM orders o WHERE o.user_id=u.id) AS order_count FROM users u WHERE u.role='customer' ORDER BY u.id DESC"));}
+  if(m==='GET'&&p==='/api/admin/customers'){auth(req,'admin');return json(res,q("SELECT u.id,u.name,u.email,u.first_name,u.last_name,u.contact_phone,u.mobile,u.blocked,(SELECT count(*) FROM orders o WHERE o.user_id=u.id) AS order_count FROM users u WHERE u.role='customer' ORDER BY u.id DESC"));}
   if(m==='POST'&&/^\/api\/admin\/customers\/\d+\/access$/.test(p)){auth(req,'admin');const id=Number(p.split('/')[4]),b=await body(req);if(typeof b.blocked!=='boolean')fail(400,'Choose blocked or enabled.');if(!one("SELECT id FROM users WHERE id=? AND role='customer'",id))fail(404,'Customer not found.');tx(()=>{run('UPDATE users SET blocked=? WHERE id=?',Number(b.blocked),id);if(b.blocked)run('DELETE FROM sessions WHERE user_id=?',id);});return json(res,{ok:true});}
   if(m==='POST'&&['/api/admin/geocode','/api/delivery/geocode'].includes(p)){if(p==='/api/admin/geocode')auth(req,'admin');else {const u=session(req);if(u&&u.role!=='customer')fail(403,'Customer access only.');limit(req);}if(publicDemo||!process.env.GEOAPIFY_API_KEY)fail(503,'Address lookup is not configured. Open the address in Maps or select a map point.');const b=await body(req),place=text(b.place,250,3);if(b.consent!==true)fail(400,'Confirm address lookup first.');if(Date.now()-geoLast<1500)fail(429,'Please retry in a moment.');geoLast=Date.now();let result;try{const params=new URLSearchParams({text:place+', '+(typeof b.pin==='string'&&/^600\d{3}$/.test(b.pin)?b.pin+', ':'')+'Chennai, India',format:'json',limit:'5',filter:'rect:79.9,12.8,80.4,13.3',apiKey:process.env.GEOAPIFY_API_KEY});const response=await fetch('https://api.geoapify.com/v1/geocode/search?'+params,{signal:AbortSignal.timeout(8000)});if(!response.ok)throw Error();const payload=await response.json();result=(payload.results||[]).filter(x=>Number.isFinite(x.lat)&&Number.isFinite(x.lon)&&x.lat>=12.8&&x.lat<=13.3&&x.lon>=79.9&&x.lon<=80.4).map(x=>({label:x.formatted,lat:x.lat,lon:x.lon,precision:x.result_type==='building'?'Building-level candidate':'Approximate '+(x.result_type||'address')+' match'}));}catch{fail(502,'Address lookup unavailable. Choose a map point or open Maps.');}return json(res,result);}
   if(m==='GET'&&p==='/api/agent/jobs'){
@@ -317,7 +337,7 @@ async function api(req,res,url){
   }
   if(m==='GET'&&p==='/api/my-business-quotes'){const u=auth(req,'customer');return json(res,q('SELECT * FROM business_quotes WHERE user_id=? ORDER BY created DESC',u.id).map(r=>({...r,lines:JSON.parse(r.lines)})));}
   if(m==='POST'&&/^\/api\/admin\/business-quotes\/BIZ-[A-F0-9]+$/.test(p)){
-    auth(req,'admin');const b=await body(req),id=p.split('/').pop();
+    const u=auth(req,'admin');const b=await body(req),id=p.split('/').pop();
     return json(res,tx(()=>{
       const r=one('SELECT * FROM business_quotes WHERE id=?',id);if(!r)fail(404,'Enquiry not found.');const lines=JSON.parse(r.lines),next=b.status;
       const allowed={New:['In review','Quoted','Cancelled'],'In review':['In review','Quoted','Cancelled'],Quoted:['Quoted','Confirmed','Cancelled'],Confirmed:['Returned','Cancelled'],Returned:[],Cancelled:[]};
@@ -329,10 +349,10 @@ async function api(req,res,url){
         monthly=Math.round(lines.reduce((a,x)=>a+x.rate*x.qty,0)*(100-discount)/100);
       }else if(next==='Confirmed'){
         if(b.accepted!==true)fail(400,'Confirm that the business accepted the quotation.');if(!serviceable(r.pin))fail(409,'Service coverage changed.');
-        for(const x of lines){const tracked=one("SELECT count(*) AS n FROM assets WHERE product_id=? AND status='Available'",x.id).n;if(!run('UPDATE products SET stock=stock-? WHERE id=? AND active=1 AND paused=0 AND stock>=?',x.qty,x.id,x.qty+tracked).changes)fail(409,'Insufficient stock for '+x.name+'. No stock was allocated.');}
+        for(const x of lines){const before=one('SELECT stock FROM products WHERE id=?',x.id).stock;if(!run('UPDATE products SET stock=stock-? WHERE id=? AND active=1 AND paused=0 AND stock>=?',x.qty,x.id,x.qty).changes)fail(409,'Insufficient stock for '+x.name+'. No stock was allocated.');for(const asset of q("SELECT id FROM assets WHERE product_id=? AND status='Available' ORDER BY id LIMIT ?",x.id,x.qty))run("UPDATE assets SET status='Business allocated',business_quote_id=? WHERE id=?",r.id,asset.id);auditStock(x.id,u.id,'Business allocation',before,r.id);}
       }else if(r.status==='Confirmed'&&['Returned','Cancelled'].includes(next)){
         if(b.accepted!==true)fail(400,'Confirm the units have been physically returned or were not dispatched.');
-        for(const x of lines)run('UPDATE products SET stock=stock+? WHERE id=?',x.qty,x.id);
+        run("UPDATE assets SET status='Available',business_quote_id=NULL WHERE business_quote_id=?",r.id);for(const x of lines){const before=one('SELECT stock FROM products WHERE id=?',x.id).stock;run('UPDATE products SET stock=stock+? WHERE id=?',x.qty,x.id);auditStock(x.id,u.id,'Business stock released',before,r.id);}
       }
       run('UPDATE business_quotes SET status=?,discount=?,monthly=?,response=?,lines=?,updated=? WHERE id=?',next,discount,monthly,response,JSON.stringify(lines),new Date().toISOString(),id);
       return {ok:true,status:next,monthly};
@@ -342,7 +362,7 @@ async function api(req,res,url){
   if(m==='POST'&&p==='/api/business'){const u=auth(req,'customer'),b=await body(req);if(!serviceable(b.pin))fail(400,'Service is not available in this area.');if(!['Office / startup','PG / hostel','Property manager','Other'].includes(b.kind))fail(400,'Choose a business type.');run('INSERT INTO business_requests(user_id,company,kind,contact,units,pin,message,created) VALUES(?,?,?,?,?,?,?,?)',u.id,text(b.company,100),b.kind,text(b.contact,120),integer(b.units,1,1000),b.pin,text(b.message,1000),new Date().toISOString());return json(res,{ok:true},201);}
   if(m==='GET'&&p==='/api/admin/business'){auth(req,'admin');return json(res,q('SELECT b.*,u.email FROM business_requests b JOIN users u ON b.user_id=u.id ORDER BY b.id DESC'));}
   if(m==='POST'&&/^\/api\/admin\/business\/\d+$/.test(p)){auth(req,'admin');const b=await body(req);if(!['New','In review','Quoted','Closed'].includes(b.status))fail(400,'Invalid request status.');if(!run('UPDATE business_requests SET status=?,response=? WHERE id=?',b.status,text(b.response||'Awaiting follow-up',500),Number(p.split('/').pop())).changes)fail(404,'Request not found.');return json(res,{ok:true});}
-  if(m==='GET'&&p==='/api/health')return json(res,{ok:true,demo:true,version:'21.5.0',database:databaseUrl?'postgresql':'sqlite'});
+  if(m==='GET'&&p==='/api/health')return json(res,{ok:true,demo:true,version:'22.2.0',database:databaseUrl?'postgresql':'sqlite',frontend:offline?'offline':'react-production'});
   if(m==='GET'&&p==='/api/settings')return json(res,publicSettings());
   if(m==='POST'&&p==='/api/admin/agreement'){auth(req,'admin');const b=await body(req),version=text(b.version,60),terms=text(b.terms,8000,10);run('UPDATE settings SET agreement_version=?,agreement_terms=? WHERE id=1',version,terms);return json(res,{ok:true});}
   if(m==='GET'&&/^\/api\/orders\/RE-[A-F0-9]+\/agreement$/.test(p)){
@@ -371,9 +391,9 @@ async function api(req,res,url){
     return json(res,{ok:true});
   }
 
-  if(m==='POST'&&p==='/api/quote'){auth(req,'customer');return json(res,priceCart(await body(req)));}
+  if(m==='POST'&&p==='/api/quote'){const u=auth(req,'customer');return json(res,priceCart(await body(req),u.id));}
   if(m==='GET'&&p==='/api/admin/coupons'){auth(req,'admin');return json(res,q('SELECT * FROM coupons ORDER BY code'));}
-  if(m==='POST'&&p==='/api/admin/coupons'){auth(req,'admin');const b=await body(req),code=text(b.code,24).toUpperCase();if(!/^[A-Z0-9-]+$/.test(code))fail(400,'Invalid coupon code.');tx(()=>{const active=b.active===false?0:1,limit=getSettings().coupon_limit;if(active&&limit&&one('SELECT count(*) AS n FROM coupons WHERE active=1 AND code<>?',code).n>=limit)fail(409,'Active coupon limit reached. Disable another coupon first.');run('INSERT INTO coupons VALUES(?,?,?,?) ON CONFLICT(code) DO UPDATE SET percent=excluded.percent,cap=excluded.cap,active=excluded.active',code,integer(b.percent,1,100),integer(b.cap,0,100000),active);});return json(res,{ok:true});}
+  if(m==='POST'&&p==='/api/admin/coupons'){auth(req,'admin');const b=await body(req),code=text(b.code,24).toUpperCase();if(!/^[A-Z0-9-]+$/.test(code))fail(400,'Invalid coupon code.');tx(()=>{const active=b.active===false?0:1,limit=getSettings().coupon_limit;if(active&&limit&&one('SELECT count(*) AS n FROM coupons WHERE active=1 AND code<>?',code).n>=limit)fail(409,'Active coupon limit reached. Disable another coupon first.');run('INSERT INTO coupons(code,percent,cap,active,customer_limit) VALUES(?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET percent=excluded.percent,cap=excluded.cap,active=excluded.active,customer_limit=excluded.customer_limit',code,integer(b.percent,1,100),integer(b.cap,0,100000),active,integer(b.customer_limit??0,0,1000));});return json(res,{ok:true});}
   if(m==='POST'&&p==='/api/admin/coupon-selection'){auth(req,'admin');const b=await body(req),limit=integer(b.limit,0,1000);if(!Array.isArray(b.activeCodes)||b.activeCodes.length>1000||b.activeCodes.some(x=>typeof x!=='string'))fail(400,'Select valid coupon codes.');const codes=[...new Set(b.activeCodes)];if(limit&&codes.length>limit)fail(400,'Selected coupons exceed the active coupon limit.');tx(()=>{for(const code of codes)if(!one('SELECT code FROM coupons WHERE code=?',code))fail(400,'Unknown coupon code.');run('UPDATE coupons SET active=0');for(const code of codes)run('UPDATE coupons SET active=1 WHERE code=?',code);run('UPDATE settings SET coupon_limit=? WHERE id=1',limit);});return json(res,{ok:true});}
   if(m==='GET'&&p==='/api/emails'){const u=auth(req);return json(res,u.role==='admin'?q('SELECT * FROM email_outbox ORDER BY id DESC LIMIT 100'):q('SELECT e.* FROM email_outbox e JOIN orders o ON o.id=e.order_id WHERE o.user_id=? ORDER BY e.id DESC LIMIT 100',u.id));}
   if(m==='POST'&&p==='/api/admin/test-email'){auth(req,'admin');const b=await body(req),id=integer(b.id,1,Number.MAX_SAFE_INTEGER),e=one('SELECT * FROM email_outbox WHERE id=?',id);if(!e)fail(404,'Email not found.');if(publicDemo&&!hostedTestEmail||!process.env.RESEND_API_KEY||!process.env.EMAIL_TEST_TO||!process.env.EMAIL_FROM)fail(409,'Local test email requires configured Resend credentials and your own test inbox.');if(e.status==='Sent to test inbox')return json(res,{ok:true});if(e.status==='Sending to test inbox')fail(409,'Check provider logs for this pending send.');if(automaticEmailEnabled()){if(e.status==='Sending to test inbox')fail(409,'Send in progress or uncertain. Check Resend logs before retrying.');run("UPDATE email_outbox SET status='Preview' WHERE id=? AND status='Test email failed'",id);await sendOrderTestEmail(e.order_id);if(one('SELECT status FROM email_outbox WHERE id=?',id).status!=='Sent to test inbox')fail(502,'Test email was not accepted. Check provider and test quota.');return json(res,{ok:true});}const response=await fetch('https://api.resend.com/emails',{method:'POST',headers:{Authorization:'Bearer '+process.env.RESEND_API_KEY,'Content-Type':'application/json','Idempotency-Key':'rent-edunga-'+e.order_id},body:JSON.stringify({from:process.env.EMAIL_FROM,to:[process.env.EMAIL_TEST_TO],subject:'[TEST] '+e.subject,text:e.message}),signal:AbortSignal.timeout(15000)});if(!response.ok)fail(502,'Test email rejected by provider. Check configuration.');run("UPDATE email_outbox SET status='Sent to test inbox' WHERE id=?",id);return json(res,{ok:true});}
@@ -408,12 +428,12 @@ async function api(req,res,url){
   }
   if(m==='GET'&&p==='/api/me')return json(res,{user:session(req)});
   if(m==='POST'&&['/api/cart/validate','/api/delivery/preview'].includes(p)){const u=session(req);if(u&&u.role!=='customer')fail(403,'Use a customer account to rent.');const b=await body(req);if(!serviceable(b.pin))fail(400,'Sorry, service is not available for this PIN. Enter a serviceable Chennai PIN.');const quote=priceCart({...b,coupon:''});return json(res,{...quote,pin:b.pin,...(p==='/api/delivery/preview'?{address:text(b.address,250,8),location:deliveryLocation(b)}:{})});}
-  if(m==='POST'&&p==='/api/checkout/validate'){auth(req,'customer');const b=await body(req);if(!serviceable(b.pin))fail(400,'Delivery is not available for this PIN.');return json(res,{...priceCart(b),address:text(b.address,250,8),pin:b.pin,location:deliveryLocation(b)});}
+  if(m==='POST'&&p==='/api/checkout/validate'){const u=auth(req,'customer');const b=await body(req);if(!serviceable(b.pin))fail(400,'Delivery is not available for this PIN.');return json(res,{...priceCart(b,u.id),address:text(b.address,250,8),pin:b.pin,location:deliveryLocation(b)});}
   if(m==='GET'&&p==='/api/serviceability'){const pin=url.searchParams.get('pin');return json(res,{serviceable:serviceable(pin),city:'Chennai',note:'Configured Chennai coverage list for this demo.'});}
   if(m==='GET'&&p==='/api/payment-config')return json(res,{provider:razorpayEnabled?'razorpay':'mock',razorpayEnabled,keyId:razorpayEnabled?process.env.RAZORPAY_KEY_ID:'',currency:'INR'});
   if(m==='GET'&&p==='/api/admin/payments'){auth(req,'admin');return json(res,q('SELECT id,provider,method,amount,status,created,gateway_order,payment_ref,order_id FROM payment_attempts ORDER BY created DESC LIMIT 200'));}
   if(m==='POST'&&p==='/api/payments/create-order'){
-    const u=auth(req,'customer'),b=await body(req),quote=makeQuote(b);
+    const u=auth(req,'customer'),b=await body(req),quote=makeQuote(b,u.id);
     const id='PAY-'+randomBytes(12).toString('hex');
     const cod=b.method==='Cash on delivery';
     const method=cod?'Cash on delivery':razorpayEnabled?'Razorpay Test':(['Test UPI','Test Card','Test NetBanking'].includes(b.method)?b.method:'Test UPI');
@@ -469,7 +489,7 @@ async function api(req,res,url){
     const c=tx(()=>{const row=one('SELECT * FROM otp_challenges WHERE id=? AND mobile=?',id,key);if(!row||row.expires<Date.now()||row.attempts>=5||!/^VE[a-f0-9]{32}$/i.test(row.code_hash))fail(400,'SMS code expired or too many attempts.');run('UPDATE otp_challenges SET attempts=attempts+1 WHERE id=?',id);return row;});
     const v=await twilioVerify('VerificationCheck',{VerificationSid:c.code_hash,Code:code});if(v.status!=='approved'||v.to!==smsTestPhone)fail(400,'Incorrect or expired SMS code.');
     tx(()=>{if(!run('DELETE FROM otp_challenges WHERE id=? AND mobile=? AND expires>?',id,key,Date.now()).changes)fail(400,'SMS code expired or already used.');const fresh=one("SELECT * FROM users WHERE id=? AND email=? AND role='customer' AND blocked=0",u.id,smsTestEmail);if(!fresh||fresh.mobile&&fresh.mobile!==smsTestPhone)fail(403,'Test account unavailable.');run('UPDATE users SET mobile=? WHERE id=?',smsTestPhone,u.id);});cookie(res,u.id);
-    return json(res,{user:{id:u.id,name:u.name,email:u.email,role:u.role,mobile:smsTestPhone}});
+    return json(res,{user:{id:u.id,name:u.name,email:u.email,role:u.role,mobile:smsTestPhone,first_name:u.first_name,last_name:u.last_name,contact_phone:u.contact_phone}});
   }
   if(m==='POST'&&p==='/api/otp/request'){
     if(publicDemo&&!hostedTestEmail)fail(403,'Local demo OTP only. No SMS provider is configured.');
@@ -495,7 +515,7 @@ async function api(req,res,url){
     const u=c.mobile.startsWith('email:')?one('SELECT * FROM users WHERE email=?',c.mobile.slice(6)):one('SELECT * FROM users WHERE mobile=?',c.mobile);
     if(!u||u.role!=='customer'||u.blocked)fail(401,'Create a demo customer account with this mobile first.');
     run('DELETE FROM otp_challenges WHERE id=?',id);cookie(res,u.id);
-    return json(res,{user:{id:u.id,name:u.name,email:u.email,role:u.role,mobile:u.mobile}});
+    return json(res,{user:{id:u.id,name:u.name,email:u.email,role:u.role,mobile:u.mobile,first_name:u.first_name,last_name:u.last_name,contact_phone:u.contact_phone}});
   }
   if(m==='POST'&&['/api/register','/api/login'].includes(p)){
     limit(req);const b=await body(req),password=text(b.password,128,8);
@@ -510,13 +530,18 @@ async function api(req,res,url){
       if(['admin@renteazyy.demo','customer@renteazyy.demo','agent@renteazyy.demo','admin@rentedunga.demo','customer@rentedunga.demo'].includes(email))fail(409,'This email is reserved for a demo or staff account. Please use your own email to register.');
       if(getSettings().maintenance)fail(503,'Store is under maintenance.');
       if(u||mobile&&one('SELECT id FROM users WHERE mobile=?',mobile))fail(409,'An account already exists with these details. Please sign in.');
-      const name=text(b.name,70),storedEmail=email||mobile+'@mobile.rentedunga.invalid';
-      let r;try{r=run('INSERT INTO users(email,name,password,mobile) VALUES(?,?,?,?)',storedEmail,name,hashPassword(password),mobile);}catch(e){if(e.status===409||String(e.message).includes('UNIQUE constraint failed'))fail(409,'An account already exists with these details. Please sign in.');throw e;}
+      // Contact numbers are not OTP identities. Keep the local fictional mobile flow separate.
+      const first=email?text(b.firstName,35):null,last=email?text(b.lastName,35):null;
+      const contact=email?text(b.contactPhone,24).replace(/[\s()-]/g,''):null;
+      if(contact&&!/^(?:\+91)?[6-9]\d{9}$/.test(contact))fail(400,'Enter a valid 10-digit Indian mobile number.');
+      const phone=contact?(contact.startsWith('+91')?contact:'+91'+contact):null;
+      const name=email?first+' '+last:text(b.name,70),storedEmail=email||mobile+'@mobile.rentedunga.invalid';
+      let r;try{r=run('INSERT INTO users(email,name,password,mobile,first_name,last_name,contact_phone) VALUES(?,?,?,?,?,?,?)',storedEmail,name,hashPassword(password),mobile,first,last,phone);}catch(e){if(e.status===409||String(e.message).includes('UNIQUE constraint failed'))fail(409,'An account already exists with these details. Please sign in.');throw e;}
       u=one('SELECT * FROM users WHERE id=?',r.lastInsertRowid);
     }else if(!u||!verify(password,u.password))fail(401,'Incorrect credentials.');
     if(u.blocked)fail(403,'Account access is disabled. Contact support.');
     if(p.endsWith('login')&&b.staffOnly===true&&!['admin','agent'].includes(u.role))fail(403,'Staff access requires an authorized staff account.');
-    cookie(res,u.id);return json(res,{user:{id:u.id,name:u.name,email:u.email,role:u.role,mobile:u.mobile}});
+    cookie(res,u.id);return json(res,{user:{id:u.id,name:u.name,email:u.email,role:u.role,mobile:u.mobile,first_name:u.first_name,last_name:u.last_name,contact_phone:u.contact_phone}});
   }
   if(m==='POST'&&p==='/api/logout'){
     const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('re_session='))?.slice(11);
@@ -542,7 +567,7 @@ async function api(req,res,url){
       const o=ownsOrder(id,u);
       if(action==='cancel'){
         if(u.role!=='customer'||o.status!=='Confirmed')fail(409,'Only confirmed, undispatched orders can be cancelled.');
-        release(id); run('UPDATE orders SET status=? WHERE id=?','Cancelled',id);
+        release(id,u.id); run('UPDATE orders SET status=? WHERE id=?','Cancelled',id);
       }else if(action==='pay'){
         if(u.role!=='customer'||o.status!=='Active'||b.demoPayment!==true)fail(409,'Active order and demo confirmation required.');
         const max=one('SELECT MIN(months) n FROM items WHERE order_id=?',id).n;
@@ -552,7 +577,7 @@ async function api(req,res,url){
         if(u.role!=='admin')fail(403,'Admin only.');
         const next={Confirmed:['Dispatched','Cancelled'],Dispatched:['Active'],Active:['Return requested'], 'Return requested':['Closed']}[o.status]||[];
         if(!next.includes(b.status))fail(409,'Invalid status transition.');
-        if(['Closed','Cancelled'].includes(b.status))release(id);
+        if(['Closed','Cancelled'].includes(b.status))release(id,u.id);
         if(b.status==='Active'){if(o.payment_status==='COD pending')fail(409,'Record COD receipt before completing installation.');run('UPDATE orders SET activated_at=? WHERE id=?',new Date().toISOString(),id);run("UPDATE assets SET status='Rented' WHERE order_id=?",id);}run('UPDATE orders SET status=? WHERE id=?',b.status,id);run('INSERT INTO operation_events(order_id,actor_id,status,created) VALUES(?,?,?,?)',id,u.id,b.status,new Date().toISOString());
       }
       return {ok:true};
@@ -579,8 +604,9 @@ async function api(req,res,url){
     return json(res,{ok:true});
   }
   if(m==='GET'&&p==='/api/admin/products'){auth(req,'admin');return json(res,q('SELECT * FROM products ORDER BY rowid'));}
+  if(m==='POST'&&p==='/api/admin/inventory-status'){const u=auth(req,'admin'),b=await body(req),id=text(b.id,40);if(typeof b.paused!=='boolean')fail(400,'Select a booking status.');return json(res,tx(()=>{const pr=one('SELECT * FROM products WHERE id=?',id);if(!pr)fail(404,'Product not found.');run('UPDATE products SET paused=? WHERE id=?',b.paused?1:0,id);auditStock(id,u.id,b.paused?'Bookings paused':'Bookings reopened',pr.stock);return {ok:true};}));}
   if(m==='POST'&&p==='/api/admin/products'){
-    auth(req,'admin');
+    const u=auth(req,'admin');
     const b=await body(req);
     const id=text(b.id,40);
     if(!/^[a-z0-9-]+$/.test(id))fail(400,'Use a lowercase product slug.');
@@ -590,10 +616,10 @@ async function api(req,res,url){
     if((cat==='AC'&&!['1 ton','1.5 ton','2 ton'].includes(option))||(cat==='Water purifiers'&&!['RO + UV','UV / UV + UF'].includes(option)))fail(400,'Invalid capacity or purification type.');
     let source=''; if(b.source){source=text(b.source,500); try{const u=new URL(source); if(u.protocol!=='https:') throw Error();}catch{fail(400,'Use an HTTPS manufacturer URL.');}}
     const image=validateImage(b.image||'');
-    tx(()=>{if(stock<one("SELECT count(*) AS n FROM assets WHERE product_id=? AND status='Available'",id).n)fail(409,'Available stock cannot be below registered available assets.');run('INSERT INTO products(id,name,category,base,stock,description,room,active) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,base=excluded.base,stock=excluded.stock,description=excluded.description,room=excluded.room,active=excluded.active',id,name,cat,base,stock,desc,room,b.active===false?0:1);
+    tx(()=>{const previous=one('SELECT * FROM products WHERE id=?',id);if(stock>(previous?.stock||0))fail(400,'Register new physical assets and mark them ready to increase inventory.');if(previous&&stock<previous.stock&&(!b.reason||typeof b.reason!=='string'||b.reason.trim().length<3))fail(400,'Enter a reason for the legacy stock correction.');if(stock<trackedAvailable(id))fail(409,'Available stock cannot be below registered available assets.');run('INSERT INTO products(id,name,category,base,stock,description,room,active) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name,category=excluded.category,base=excluded.base,stock=excluded.stock,description=excluded.description,room=excluded.room,active=excluded.active',id,name,cat,base,stock,desc,room,b.active===false?0:1);
     run('UPDATE products SET brand=?,option=?,model=?,spec=?,source=?,image=? WHERE id=?',brand,option,model,spec,source,image,id);
     const old=one('SELECT * FROM products WHERE id=?',id);const featured=b.featured===undefined?old.featured:b.featured;if(!['','Recommended','Popular'].includes(featured))fail(400,'Invalid badge.');
-    run('UPDATE products SET paused=?,featured=?,install_assisted=?,install_own=? WHERE id=?',b.paused===undefined?old.paused:b.paused===true?1:0,featured,integer(b.install_assisted??old.install_assisted,0,100000),integer(b.install_own??old.install_own,0,100000),id);});
+    run('UPDATE products SET paused=?,featured=?,install_assisted=?,install_own=? WHERE id=?',b.paused===undefined?old.paused:b.paused===true?1:0,featured,integer(b.install_assisted??old.install_assisted,0,100000),integer(b.install_own??old.install_own,0,100000),id);if(!previous||stock!==previous.stock||previous?.paused!==(b.paused===undefined?old.paused:b.paused?1:0))auditStock(id,u.id,'Inventory edit',previous?.stock||0,String(b.reason||'Catalogue update').slice(0,200));});
     return json(res,{ok:true});
   }
   fail(404,'API endpoint not found.');
@@ -604,11 +630,13 @@ function serve(req,res,url){
   if(req.method!=='GET'&&req.method!=='HEAD')fail(405,'Method not allowed.');
   let pathname=decodeURIComponent(url.pathname);
   let base=offline?root:path.join(root,'dist'),relative=pathname.replace(/^\/+/, '');
+  if(/^images\/[a-z0-9-]+\.(svg|png|jpg|jpeg|webp)$/.test(relative)){base=path.join(root,'public');const f=path.join(base,relative);if(existsSync(f)){res.writeHead(200,{'Content-Type':mime[path.extname(f)],'Cache-Control':'no-cache'});return res.end(req.method==='HEAD'?undefined:readFileSync(f));}base=offline?root:path.join(root,'dist');}
+  const spa=/^(?:staff|products(?:\/[a-z0-9-]+)?|bag|checkout(?:\/(?:delivery|payment|confirmation))?|account|compare|business)\/?$/.test(relative);
   if(offline){
-    if(!relative||relative==='staff'||relative==='staff/')relative='offline/index.html';
+    if(!relative||spa)relative='offline/index.html';
     else if(relative.startsWith('images/'))relative='public/'+relative;
     else if(!['src/app.js','src/style.css','offline/main.js','offline/react.min.js','offline/react-dom.min.js'].includes(relative))fail(404,'Not found.');
-  }else if(!relative||relative==='staff'||relative==='staff/') relative='index.html';
+  }else if(!relative||spa) relative='index.html';
   let f=path.resolve(base,relative);
   if(!f.startsWith(base+path.sep)||!existsSync(f)||!statSync(f).isFile())fail(404,'Not found.');
   if(offline&&relative.startsWith('public/images/')&&!/^public\/images\/[a-z0-9-]+\.(svg|png|jpg|jpeg|webp)$/.test(relative))fail(404,'Not found.');

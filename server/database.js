@@ -3,7 +3,7 @@ import {Worker,MessageChannel,receiveMessageOnPort} from 'node:worker_threads';
 import {translate} from './postgres-dialect.js';
 export function openDatabase(file,url){
  if(!url)return new DatabaseSync(file);
- const parsed=new URL(url);if(!['postgres:','postgresql:'].includes(parsed.protocol))throw Error('DATABASE_URL must be a PostgreSQL connection string');
+ let parsed;try{parsed=new URL(url);}catch{throw Error('DATABASE_URL is invalid. Check the connection string without printing its credentials.');}if(!['postgres:','postgresql:'].includes(parsed.protocol))throw Error('DATABASE_URL must be a PostgreSQL connection string');
  // Neon uses public CA certificates. Never turn off TLS verification.
  if(!['localhost','127.0.0.1','::1','[::1]'].includes(parsed.hostname))parsed.searchParams.set('sslmode','verify-full');
  const {port1,port2}=new MessageChannel(),signal=new SharedArrayBuffer(4),state=new Int32Array(signal);

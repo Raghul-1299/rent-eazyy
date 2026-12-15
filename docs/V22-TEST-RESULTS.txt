@@ -1,0 +1,432 @@
+
+> rent-eazyy@22.0.0 test
+> node --test tests/api.test.js tests/frontend.test.js tests/gateway.test.js tests/v17.test.js
+
+TAP version 13
+# (node:2309) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: catalog and serviceability
+ok 1 - catalog and serviceability
+  ---
+  duration_ms: 563.92746
+  type: 'test'
+  ...
+# Subtest: register, login, duplicate account, session and roles
+ok 2 - register, login, duplicate account, session and roles
+  ---
+  duration_ms: 225.072111
+  type: 'test'
+  ...
+# Subtest: checkout rejects invalid PIN, missing verification, and out-of-stock with rollback
+ok 3 - checkout rejects invalid PIN, missing verification, and out-of-stock with rollback
+  ---
+  duration_ms: 11.011472
+  type: 'test'
+  ...
+# Subtest: server pricing and reservation ignore client price; customer isolation
+ok 4 - server pricing and reservation ignore client price; customer isolation
+  ---
+  duration_ms: 19.593017
+  type: 'test'
+  ...
+# Subtest: admin dispatch, activate; demo payment and support; return closes and restores stock
+ok 5 - admin dispatch, activate; demo payment and support; return closes and restores stock
+  ---
+  duration_ms: 38.308971
+  type: 'test'
+  ...
+# Subtest: cancel and stock restored exactly once; inventory edit and hidden product
+ok 6 - cancel and stock restored exactly once; inventory edit and hidden product
+  ---
+  duration_ms: 27.2986
+  type: 'test'
+  ...
+# Subtest: verified rental reviews, validation, moderation and public privacy
+ok 7 - verified rental reviews, validation, moderation and public privacy
+  ---
+  duration_ms: 35.861081
+  type: 'test'
+  ...
+# Subtest: private feedback validation, rate limit and admin acknowledgement
+ok 8 - private feedback validation, rate limit and admin acknowledgement
+  ---
+  duration_ms: 13.674675
+  type: 'test'
+  ...
+# Subtest: cross-origin rejection and logout
+ok 9 - cross-origin rejection and logout
+  ---
+  duration_ms: 5.659995
+  type: 'test'
+  ...
+# Subtest: V6 mock payment ledger: failure, cancellation, forged order, ownership and replay
+ok 10 - V6 mock payment ledger: failure, cancellation, forged order, ownership and replay
+  ---
+  duration_ms: 88.167894
+  type: 'test'
+  ...
+# Subtest: admin coverage changes and maintenance restrictions
+ok 11 - admin coverage changes and maintenance restrictions
+  ---
+  duration_ms: 20.433302
+  type: 'test'
+  ...
+# Subtest: V7 image files served locally and private service list
+ok 12 - V7 image files served locally and private service list
+  ---
+  duration_ms: 8.251356
+  type: 'test'
+  ...
+# Subtest: V7 local mobile registration, password login and one-time OTP verification
+ok 13 - V7 local mobile registration, password login and one-time OTP verification
+  ---
+  duration_ms: 255.522377
+  type: 'test'
+  ...
+# Subtest: V7 admin assigns location and only order owner sees it
+ok 14 - V7 admin assigns location and only order owner sees it
+  ---
+  duration_ms: 13.449406
+  type: 'test'
+  ...
+# Subtest: V9 quote, coupon, install, last unit race, paused inventory and email privacy
+ok 15 - V9 quote, coupon, install, last unit race, paused inventory and email privacy
+  ---
+  duration_ms: 55.769009
+  type: 'test'
+  ...
+# Subtest: V9 email OTP local one-time use and admin denial
+ok 16 - V9 email OTP local one-time use and admin denial
+  ---
+  duration_ms: 189.432038
+  type: 'test'
+  ...
+# Subtest: V10 delivery gate validates coverage, stock and quote without creating a payment
+ok 17 - V10 delivery gate validates coverage, stock and quote without creating a payment
+  ---
+  duration_ms: 11.740802
+  type: 'test'
+  ...
+# Subtest: V10 agent assignment, restricted data and transitions, admin and customer status sync
+ok 18 - V10 agent assignment, restricted data and transitions, admin and customer status sync
+  ---
+  duration_ms: 106.971905
+  type: 'test'
+  ...
+# Subtest: V10 business requests: customer ownership, staff response and invalid PIN rejection
+ok 19 - V10 business requests: customer ownership, staff response and invalid PIN rejection
+  ---
+  duration_ms: 12.575268
+  type: 'test'
+  ...
+# Subtest: V11 guest cart validation, delivery preflight, staff denial and missing geo configuration
+ok 20 - V11 guest cart validation, delivery preflight, staff denial and missing geo configuration
+  ---
+  duration_ms: 16.470475
+  type: 'test'
+  ...
+# Subtest: V12 staff entry remains available throughout maintenance and fresh staff sessions can restore store
+ok 21 - V12 staff entry remains available throughout maintenance and fresh staff sessions can restore store
+  ---
+  duration_ms: 171.559536
+  type: 'test'
+  ...
+# Subtest: V13 active coupon selections enforce admin authorization and maximum count atomically
+ok 22 - V13 active coupon selections enforce admin authorization and maximum count atomically
+  ---
+  duration_ms: 12.250873
+  type: 'test'
+  ...
+# Subtest: V13 admin can introduce a new product category and customers can rent it
+ok 23 - V13 admin can introduce a new product category and customers can rent it
+  ---
+  duration_ms: 20.196621
+  type: 'test'
+  ...
+# Subtest: V15 delivery map point is mandatory and persisted in owner order
+ok 24 - V15 delivery map point is mandatory and persisted in owner order
+  ---
+  duration_ms: 22.693942
+  type: 'test'
+  ...
+# Subtest: V15 admin customer access controls revoke sessions and exclude passwords
+ok 25 - V15 admin customer access controls revoke sessions and exclude passwords
+  ---
+  duration_ms: 111.995948
+  type: 'test'
+  ...
+# Subtest: V19 public contact settings are admin-only, validated, selectively public and preserved on unrelated settings updates
+ok 26 - V19 public contact settings are admin-only, validated, selectively public and preserved on unrelated settings updates
+  ---
+  duration_ms: 19.215303
+  type: 'test'
+  ...
+# Subtest: V21 business settings, bundle pricing, slots, assets, COD authorization and maintenance lifecycle
+ok 27 - V21 business settings, bundle pricing, slots, assets, COD authorization and maintenance lifecycle
+  ---
+  duration_ms: 147.037953
+  type: 'test'
+  ...
+# Subtest: V22 asset-first readiness, audit, stock pause, and coupon usage limit
+ok 28 - V22 asset-first readiness, audit, stock pause, and coupon usage limit
+  ---
+  duration_ms: 98.361588
+  type: 'test'
+  ...
+# Subtest: V22 deep links and bundled images are served without credentials
+ok 29 - V22 deep links and bundled images are served without credentials
+  ---
+  duration_ms: 24.184645
+  type: 'test'
+  ...
+# Subtest: React element trees render for storefront, catalogue, checkout and all dialogs
+ok 30 - React element trees render for storefront, catalogue, checkout and all dialogs
+  ---
+  duration_ms: 53.174112
+  type: 'test'
+  ...
+# Subtest: cart plan quantities, PIN gate, stock limits and persistence
+ok 31 - cart plan quantities, PIN gate, stock limits and persistence
+  ---
+  duration_ms: 2.559389
+  type: 'test'
+  ...
+# Subtest: customer and admin screens handle order and inventory data
+ok 32 - customer and admin screens handle order and inventory data
+  ---
+  duration_ms: 6.954477
+  type: 'test'
+  ...
+# Subtest: banner navigation wraps, product rails and feedback/review interfaces render
+ok 33 - banner navigation wraps, product rails and feedback/review interfaces render
+  ---
+  duration_ms: 5.493492
+  type: 'test'
+  ...
+# Subtest: V6 compare models and coverage render
+ok 34 - V6 compare models and coverage render
+  ---
+  duration_ms: 2.898842
+  type: 'test'
+  ...
+# Subtest: V10 public maintenance, category-only homepage and distinct delivery step
+ok 35 - V10 public maintenance, category-only homepage and distinct delivery step
+  ---
+  duration_ms: 1.707838
+  type: 'test'
+  ...
+# Subtest: V10 map picker does not require manual coordinates and field agent view limits actions
+ok 36 - V10 map picker does not require manual coordinates and field agent view limits actions
+  ---
+  duration_ms: 1.497537
+  type: 'test'
+  ...
+# Subtest: V11 search, confirmation and coupon errors render without exposing raw payment ledger
+ok 37 - V11 search, confirmation and coupon errors render without exposing raw payment ledger
+  ---
+  duration_ms: 2.271232
+  type: 'test'
+  ...
+# Subtest: V12 staff access renders independently of maintenance and never leaks on the public screen
+ok 38 - V12 staff access renders independently of maintenance and never leaks on the public screen
+  ---
+  duration_ms: 1.184413
+  type: 'test'
+  ...
+# Subtest: V12 search discovery, accurate multiword results and recent searches
+ok 39 - V12 search discovery, accurate multiword results and recent searches
+  ---
+  duration_ms: 5.724886
+  type: 'test'
+  ...
+# Subtest: V13 new category appears on homepage and catalogue, inventory sorting and one-copy benefits
+ok 40 - V13 new category appears on homepage and catalogue, inventory sorting and one-copy benefits
+  ---
+  duration_ms: 2.307776
+  type: 'test'
+  ...
+# Subtest: V14 single curved slider has five distinct panels, wraps and selects cards
+ok 41 - V14 single curved slider has five distinct panels, wraps and selects cards
+  ---
+  duration_ms: 1.743261
+  type: 'test'
+  ...
+# Subtest: V16 full-card front and back faces preserve the photo and omit animation for unavailable products
+ok 42 - V16 full-card front and back faces preserve the photo and omit animation for unavailable products
+  ---
+  duration_ms: 1.957848
+  type: 'test'
+  ...
+# Subtest: V16 mouse hover starts flip; clicks never start it or open an unfinished card
+ok 43 - V16 mouse hover starts flip; clicks never start it or open an unfinished card
+  ---
+  duration_ms: 1.095802
+  type: 'test'
+  ...
+# Subtest: V22 touch starts preview once, locks until ready; reduced motion opens directly
+ok 44 - V22 touch starts preview once, locks until ready; reduced motion opens directly
+  ---
+  duration_ms: 0.704082
+  type: 'test'
+  ...
+# Subtest: V15 customer map confirmation and customer admin tab render
+ok 45 - V15 customer map confirmation and customer admin tab render
+  ---
+  duration_ms: 2.19569
+  type: 'test'
+  ...
+# Subtest: V18 native map pointer selects loaded tile and invalidates previous confirmation
+ok 46 - V18 native map pointer selects loaded tile and invalidates previous confirmation
+  ---
+  duration_ms: 0.760425
+  type: 'test'
+  ...
+# Subtest: V18 admin orders search, details and PDF action
+ok 47 - V18 admin orders search, details and PDF action
+  ---
+  duration_ms: 0.799894
+  type: 'test'
+  ...
+# Subtest: V19 slider wraps rapid moves, direct selection and ignores stale hover/focus pause
+ok 48 - V19 slider wraps rapid moves, direct selection and ignores stale hover/focus pause
+  ---
+  duration_ms: 0.357459
+  type: 'test'
+  ...
+# Subtest: V19 carousel schedules three-second ticks and restarts after manual interaction
+ok 49 - V19 carousel schedules three-second ticks and restarts after manual interaction
+  ---
+  duration_ms: 0.281657
+  type: 'test'
+  ...
+# Subtest: V19 checkout progress uses actual four stages and accessible current step
+ok 50 - V19 checkout progress uses actual four stages and accessible current step
+  ---
+  duration_ms: 0.679426
+  type: 'test'
+  ...
+# Subtest: V19 both HTML entry points declare bundled favicon assets
+ok 51 - V19 both HTML entry points declare bundled favicon assets
+  ---
+  duration_ms: 0.631365
+  type: 'test'
+  ...
+# Subtest: V19 configurable contacts render in footer, maintenance and admin settings, with callable links
+ok 52 - V19 configurable contacts render in footer, maintenance and admin settings, with callable links
+  ---
+  duration_ms: 2.340575
+  type: 'test'
+  ...
+# Subtest: V20 keeps product image source and removes catalogue appliance icon; homepage retains its own icon
+ok 53 - V20 keeps product image source and removes catalogue appliance icon; homepage retains its own icon
+  ---
+  duration_ms: 3.842929
+  type: 'test'
+  ...
+# Subtest: V20 slide starts only on thumb, submits only on completed release, and has short touch haptics
+ok 54 - V20 slide starts only on thumb, submits only on completed release, and has short touch haptics
+  ---
+  duration_ms: 0.974162
+  type: 'test'
+  ...
+# Subtest: V20 cancelled, invalid, busy and incomplete slides cannot submit
+ok 55 - V20 cancelled, invalid, busy and incomplete slides cannot submit
+  ---
+  duration_ms: 0.49986
+  type: 'test'
+  ...
+# Subtest: V20 payment control retains native accessible submit and continuous reduced-motion-aware active ring
+ok 56 - V20 payment control retains native accessible submit and continuous reduced-motion-aware active ring
+  ---
+  duration_ms: 2.100329
+  type: 'test'
+  ...
+# Subtest: V21 desktop drag slider, grouped admin navigation, customer smart tools and COD checkout
+ok 57 - V21 desktop drag slider, grouped admin navigation, customer smart tools and COD checkout
+  ---
+  duration_ms: 4.506091
+  type: 'test'
+  ...
+# Subtest: V21.2 five campaign slides link to their actual features; energy is separate
+ok 58 - V21.2 five campaign slides link to their actual features; energy is separate
+  ---
+  duration_ms: 3.442366
+  type: 'test'
+  ...
+# Subtest: V21.5 compact home tools retain their content and alternate desktop panels, stack on mobile
+ok 59 - V21.5 compact home tools retain their content and alternate desktop panels, stack on mobile
+  ---
+  duration_ms: 1.29019
+  type: 'test'
+  ...
+# Subtest: V21.5 carousel pagination has small circular markers and independent hit areas
+ok 60 - V21.5 carousel pagination has small circular markers and independent hit areas
+  ---
+  duration_ms: 1.130704
+  type: 'test'
+  ...
+# Subtest: Razorpay adapter against local stub: reject forged/mismatched/uncaptured, confirm once
+ok 61 - Razorpay adapter against local stub: reject forged/mismatched/uncaptured, confirm once
+  ---
+  duration_ms: 738.067337
+  type: 'test'
+  ...
+# (node:2341) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: guest corporate enquiry, quote, shared inventory, no double allocation, return
+ok 62 - guest corporate enquiry, quote, shared inventory, no double allocation, return
+  ---
+  duration_ms: 687.130477
+  type: 'test'
+  ...
+# Subtest: agreement snapshots, permission and download
+ok 63 - agreement snapshots, permission and download
+  ---
+  duration_ms: 24.532811
+  type: 'test'
+  ...
+# Subtest: PostgreSQL dialect maps schema, placeholders, timestamps, conflict and identity
+ok 64 - PostgreSQL dialect maps schema, placeholders, timestamps, conflict and identity
+  ---
+  duration_ms: 1.542504
+  type: 'test'
+  ...
+# (node:2352) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:2363) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# (node:2374) ExperimentalWarning: SQLite is an experimental feature and might change at any time
+# (Use `node --trace-warnings ...` to show where the warning was created)
+# Subtest: public mode demo customer opt-in and password survives restart
+ok 65 - public mode demo customer opt-in and password survives restart
+  ---
+  duration_ms: 930.368817
+  type: 'test'
+  ...
+# Subtest: registration rejects duplicate case-insensitive email and allows password login
+ok 66 - registration rejects duplicate case-insensitive email and allows password login
+  ---
+  duration_ms: 142.139115
+  type: 'test'
+  ...
+# Subtest: V21 hosted email OTP is opt-in, restricted to configured inbox, throttled, and single use (provider stub)
+ok 67 - V21 hosted email OTP is opt-in, restricted to configured inbox, throttled, and single use (provider stub)
+  ---
+  duration_ms: 361.48651
+  type: 'test'
+  ...
+# Subtest: V21.1 approved trial SMS and automatic order PDF email with stubbed providers
+ok 68 - V21.1 approved trial SMS and automatic order PDF email with stubbed providers
+  ---
+  duration_ms: 362.860574
+  type: 'test'
+  ...
+1..68
+# tests 68
+# suites 0
+# pass 68
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 3453.170599
